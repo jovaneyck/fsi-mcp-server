@@ -154,7 +154,7 @@ Install the mcp server:
 
 native:
 ```shell
- claude mcp add --transport sse fsi-server  http://localhost:5020/sse
+ claude mcp add --transport http fsi-server  http://localhost:5020/
 ```
 
 This creates a seamless experience where you can work with F# interactively while Claude assists by executing code, running tests, and maintaining collaborative scripts.
@@ -168,7 +168,7 @@ This creates a seamless experience where you can work with F# interactively whil
       "command": "npx",
       "args": [
         "mcp-remote",
-        "http://localhost:5020/sse"
+        "http://localhost:5020/"
       ]
     }
   }
@@ -181,7 +181,7 @@ This creates a seamless experience where you can work with F# interactively whil
 ```json
 "servers": {
     "fsi-mcp": {
-        "url": "http://localhost:5020/sse",
+        "url": "http://localhost:5020/",
         "type": "http"
     }
 }
