@@ -73,7 +73,7 @@ The server exposes FSI functionality through MCP tools that can be called by AI 
 ## Development Notes
 
 ### Target Framework
-- .NET 9.0
+- .NET 10.0
 - Requires `dotnet fsi` available in PATH
 
 ### Key Dependencies

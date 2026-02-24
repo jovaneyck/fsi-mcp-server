@@ -111,15 +111,15 @@ git clone <repository-url>
 cd fsi-mcp-server
 dotnet build
 
-# Run as FSI replacement  
-dotnet run -- fsi:--nologo fsi:--load:script.fsx
+# Run as FSI replacement (replace <your-script.fsx> with an actual file path)
+dotnet run --project server -- --nologo --load:<your-script.fsx>
 ```
 
 ### Basic Usage
 
 ```bash
-# Start FSI Server (runs on http://0.0.0.0:5020)
-dotnet run
+# Start FSI Server (runs on http://0.0.0.0:5020) from the repository root
+dotnet run --project server
 ```
 
 ## JetBrains Rider Integration
@@ -143,7 +143,7 @@ Replace Rider's built-in F# Interactive with FSI Server for seamless AI integrat
 
 1. Open Rider's integrated terminal
 2. Navigate to your fsi-server directory
-3. Run: `dotnet run`
+3. Run: `dotnet run --project server`
 4. FSI Server starts and accepts both console input and API calls
 
 ### AI Assistant Integration
@@ -154,7 +154,7 @@ Install the mcp server:
 
 native:
 ```shell
- claude mcp add --transport sse fsi-server  http://localhost:5020/sse
+ claude mcp add --transport http fsi-server  http://localhost:5020/
 ```
 
 This creates a seamless experience where you can work with F# interactively while Claude assists by executing code, running tests, and maintaining collaborative scripts.
@@ -168,7 +168,7 @@ This creates a seamless experience where you can work with F# interactively whil
       "command": "npx",
       "args": [
         "mcp-remote",
-        "http://localhost:5020/sse"
+        "http://localhost:5020/"
       ]
     }
   }
@@ -181,7 +181,7 @@ This creates a seamless experience where you can work with F# interactively whil
 ```json
 "servers": {
     "fsi-mcp": {
-        "url": "http://localhost:5020/sse",
+        "url": "http://localhost:5020/",
         "type": "http"
     }
 }
