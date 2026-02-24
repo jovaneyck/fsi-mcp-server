@@ -111,15 +111,15 @@ git clone <repository-url>
 cd fsi-mcp-server
 dotnet build
 
-# Run as FSI replacement  
-dotnet run -- fsi:--nologo fsi:--load:script.fsx
+# Run as FSI replacement (replace <your-script.fsx> with an actual file path)
+dotnet run --project server -- --nologo --load:<your-script.fsx>
 ```
 
 ### Basic Usage
 
 ```bash
-# Start FSI Server (runs on http://0.0.0.0:5020)
-dotnet run
+# Start FSI Server (runs on http://0.0.0.0:5020) from the repository root
+dotnet run --project server
 ```
 
 ## JetBrains Rider Integration
@@ -143,7 +143,7 @@ Replace Rider's built-in F# Interactive with FSI Server for seamless AI integrat
 
 1. Open Rider's integrated terminal
 2. Navigate to your fsi-server directory
-3. Run: `dotnet run`
+3. Run: `dotnet run --project server`
 4. FSI Server starts and accepts both console input and API calls
 
 ### AI Assistant Integration
