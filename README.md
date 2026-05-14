@@ -8,6 +8,7 @@ A drop-in replacement for `fsi.exe` that adds MCP capabilities to F# Interactive
 
 ## Table of Contents
 
+- [Install as a .NET Global Tool](#install-as-a-net-global-tool)
 - [Why FSI MCP Server?](#why-fsi-mcp-server)
 - [Overview](#overview)
 - [Quick Start](#quick-start)
@@ -28,6 +29,37 @@ A drop-in replacement for `fsi.exe` that adds MCP capabilities to F# Interactive
   - [CLI Pass-through](#cli-pass-through)
 - [Requirements](#requirements)
 - [License](#license)
+
+## Install as a .NET Global Tool
+
+`fsi-mcp-server` packs as a .NET global tool (`PackageId: FsiMcp`, command: `fsi-mcp`).
+
+```bash
+# Option A - install from nuget.org (once published)
+dotnet tool install -g FsiMcp
+
+# Option B - install from a local clone of this repo
+git clone https://github.com/halcwb/fsi-mcp-server
+cd fsi-mcp-server
+dotnet pack server/fsi-mcp-server.fsproj -c Release
+dotnet tool install -g --add-source ./nupkg FsiMcp
+
+# Run as HTTP server (binds http://0.0.0.0:5020)
+fsi-mcp
+
+# Run as stdio MCP server (for clients that auto-spawn the process; no HTTP listener)
+fsi-mcp --stdio
+
+# Pass-through fsi.exe args (works in both modes)
+fsi-mcp --nologo --define:DEBUG --load:setup.fsx
+
+# Update / uninstall
+dotnet tool update    -g FsiMcp                       # nuget.org
+dotnet tool update    -g --add-source ./nupkg FsiMcp  # local clone
+dotnet tool uninstall -g FsiMcp
+```
+
+The wrapper scripts in the repo root (`fsi-mcp`, `start-server.sh`) are dev-only and not needed once installed globally.
 
 ## Why FSI MCP Server?
 
@@ -150,16 +182,38 @@ Replace Rider's built-in F# Interactive with FSI Server for seamless AI integrat
 
 #### Setting Up Claude Code Integration
 
-Install the mcp server:
+If installed as the global tool (recommended), register stdio so Claude Code auto-spawns it per session — no need to start the server first:
 
-native:
 ```shell
- claude mcp add --transport sse fsi-server  http://localhost:5020/sse
+claude mcp add -s user fsi-mcp -- fsi-mcp --stdio --nologo
+```
+
+Stdio mode disables the hybrid console-REPL bridge (stdin is owned by JSON-RPC) and silences stdout-bound FSI echoing; everything still flows through the MCP tools and the event log.
+
+Alternatively, if you're already running fsi-mcp as a long-lived HTTP server, register the SSE endpoint:
+
+```shell
+claude mcp add --transport sse -s user fsi-mcp http://localhost:5020/sse
 ```
 
 This creates a seamless experience where you can work with F# interactively while Claude assists by executing code, running tests, and maintaining collaborative scripts.
 
 #### Setting Up Claude Desktop Integration
+
+Stdio (recommended — Claude Desktop launches the server itself):
+
+```json
+{
+  "mcpServers": {
+    "fsi-mcp": {
+      "command": "fsi-mcp",
+      "args": ["--stdio", "--nologo"]
+    }
+  }
+}
+```
+
+HTTP/SSE bridge (for an already-running fsi-mcp HTTP server):
 
 ```json
 {
@@ -172,6 +226,7 @@ This creates a seamless experience where you can work with F# interactively whil
       ]
     }
   }
+}
 ```
 
 #### Setting Up Github Copilot Integration
