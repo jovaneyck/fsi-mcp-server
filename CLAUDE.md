@@ -51,8 +51,8 @@ dotnet fsi scratch.fsx
 1. **FsiService** (`server/FsiService.fs`): Core service that wraps `dotnet fsi` process, manages I/O interception, and handles event queuing for both console and MCP inputs.
 
 2. **FsiMcpTools** (`server/FsiMcpTools.fs`): Exposes MCP tools that provide programmatic access to FSI sessions:
-   - `SendFSharpCode`: Execute F# code in FSI session
-   - `LoadFSharpScript`: Load and execute .fsx files
+   - `SendFSharpCode`: Execute F# code in FSI session; waits for FSI to finish (sentinel marker on stdout/stderr) and returns its output and errors
+   - `LoadFSharpScript`: Load an .fsx file via `#load`, so relative paths and `__SOURCE_DIRECTORY__` resolve against the script; returns output and errors
    - `GetRecentFsiEvents`: Access FSI event history. No streaming supported yet.
    - `GetFsiStatus`: Get session information
 

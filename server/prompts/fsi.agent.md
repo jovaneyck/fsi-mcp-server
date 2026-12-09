@@ -26,7 +26,7 @@ This maintains the collaborative script as the authoritative source of truth.
 ### 2. Send Code to FSI via MCP for type-checking and evaluation
 
 ### 3. Read FSI Response
-After processing, check the response through MCP
+`send_fsharp_code` and `load_f_sharp_script` wait until FSI has evaluated the code and return its output and errors in the tool result ("Completed.", "Completed with errors.", or "Still running..." after 2 minutes). Read that result first; use `get_recent_fsi_events` for console input or for submissions that were still running.
 
 ### 4. Validate Execution
 **CRITICAL**: After sending code to FSI, ALWAYS check the fsi output through the MCP server. If there are compilation errors, runtime errors, or any failures, ALERT the user immediately with "ALERT: We have a problem!" and describe the specific error, then start working on a fix. NEVER report work as "successful" or "complete" if there are any errors in the response.

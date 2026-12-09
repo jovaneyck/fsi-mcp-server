@@ -1,31 +1,53 @@
 module FsiMcpTools
             
 open System.ComponentModel
+open System.Threading.Tasks
 open ModelContextProtocol.Server
 
 //to test: npx @modelcontextprotocol/inspector
 //this uses SSE transport over http://localhost:5000/sse
 open Microsoft.Extensions.Logging
 
+/// Long enough for a first-time '#r "nuget: ..."' restore.
+let private runTimeout = System.TimeSpan.FromMinutes 2.0
+
+let private formatRun (result: FsiService.FsiRunResult) =
+    let hasErrors = result.Errors |> List.exists (fun l -> l.Contains ": error ")
+    let status =
+        match result.Outcome with
+        | FsiService.Completed when hasErrors -> "Completed with errors."
+        | FsiService.Completed -> "Completed."
+        | FsiService.TimedOut t ->
+            $"Still running after {t.TotalSeconds:F0}s; output so far is below. Use GetRecentFsiEvents to follow up."
+        | FsiService.FsiExited -> "FSI process exited."
+    let section title (lines: string list) =
+        if lines.IsEmpty then [] else [ ""; $"{title}:" ] @ lines
+    [ status ] @ section "Output" result.Output @ section "Errors" result.Errors
+    |> String.concat "\n"
+
 type FsiTools(fsiService: FsiService.FsiService, logger: ILogger<FsiTools>) =
     [<McpServerTool(Name=McpToolNames.SendFSharpCode)>]
-    [<Description("Send F# code to the FSI (F# Interactive) session for execution. Make sure to the statements with ';;' just as you would when interacting with fsi.exe.")>]
-    member _.SendFSharpCode(agentName: string, code: string) : string =
-        logger.LogDebug("MCP-TOOL: SendFSharpCode called by {AgentName}: {Code}", agentName, code)
-        match fsiService.SendToFsi(code, FsiService.FsiInputSource.Api agentName) with
-        | Ok result ->
-            logger.LogDebug("MCP-TOOL: SendFSharpCode succeeded: {Result}", result)
-            result
-        | Error msg ->
-            logger.LogDebug("MCP-TOOL: SendFSharpCode failed: {Message}", msg)
-            $"Error: {msg}"
+    [<Description("Send F# code to the FSI (F# Interactive) session and wait for it to finish. Returns the output and errors FSI produced for this code. End statements with ';;' as with fsi.exe; a missing final ';;' is added.")>]
+    member _.SendFSharpCode(agentName: string, code: string) : Task<string> =
+        task {
+            logger.LogDebug("MCP-TOOL: SendFSharpCode called by {AgentName}: {Code}", agentName, code)
+            match! fsiService.RunAsync(code, FsiService.FsiInputSource.Api agentName, runTimeout) with
+            | Ok result ->
+                logger.LogDebug("MCP-TOOL: SendFSharpCode finished: {Outcome}", result.Outcome)
+                return formatRun result
+            | Error msg ->
+                logger.LogDebug("MCP-TOOL: SendFSharpCode failed: {Message}", msg)
+                return $"Error: {msg}"
+        }
     
     [<McpServerTool>]
-    [<Description("Load and execute an F# script file (.fsx) in the FSI session. The file is parsed and statements are sent individually.")>]
-    member _.LoadFSharpScript(filePath: string) : string = 
-        match fsiService.SyncFileToFsi(filePath) with
-        | Ok result -> result
-        | Error msg -> $"Error: {msg}"
+    [<Description("Load and execute an F# script file (.fsx) in the FSI session with #load, so __SOURCE_DIRECTORY__ and relative paths resolve against the script's folder. Waits for it to finish and returns the output and errors.")>]
+    member _.LoadFSharpScript(filePath: string) : Task<string> =
+        task {
+            match! fsiService.LoadScriptAsync(filePath, runTimeout) with
+            | Ok result -> return formatRun result
+            | Error msg -> return $"Error: {msg}"
+        }
     
     [<McpServerTool(Name=McpToolNames.GetRecentFsiEvents)>]
     [<Description("Get recent FSI events.")>]
