@@ -31,8 +31,8 @@ After file processing, check the response through MCP
 **FSI maintains persistent state between executions**. This creates potential inconsistencies between your .fsx file and the running FSI session.
 
 **FSI Session Restart**: For major changes or when debug code pollutes the session and is causing aliasing/shadowing issues:
-   - Tell user: "Please restart your FSI session to clear all old function definitions"
-   - Then reload the complete .fsx file content over mcp
+   - Call `restart_fsi` to start a fresh FSI session (all definitions, loaded scripts and package references are cleared) and tell the user you did so
+   - Then reload the complete .fsx file over mcp
 
 ## Example Execution Pattern
 
