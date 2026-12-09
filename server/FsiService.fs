@@ -61,6 +61,7 @@ let private trimBlankEdges (lines: string seq) =
 
 type FsiService(logger: ILogger<FsiService>, sessionId: string, ?isStdio: bool) =
     let mutable fsiProcess: Process option = None
+    let mutable fsiArgs: string[] = [||]
     let eventQueue = ConcurrentQueue<FsiEvent>()
     let isStdio = defaultArg isStdio false
 
@@ -128,16 +129,24 @@ type FsiService(logger: ILogger<FsiService>, sessionId: string, ?isStdio: bool) 
                 |> Option.iter (fun run -> run.Errors.Add line)
                 false)
 
-    let failPendingOnExit () =
+    /// False once a restart has replaced `proc`; its late output is then ignored.
+    let isCurrent (proc: Process) =
         lock sync (fun () ->
-            pending |> Option.iter (fun run -> run.Completion.TrySetResult FsiExited |> ignore))
+            match fsiProcess with
+            | Some current -> obj.ReferenceEquals(current, proc)
+            | None -> false)
+
+    /// Fails the waiting run when `proc` ends, unless a restart has already replaced it.
+    let failPendingOnExit (proc: Process) =
+        lock sync (fun () ->
+            if isCurrent proc then
+                pending |> Option.iter (fun run -> run.Completion.TrySetResult FsiExited |> ignore))
 
     let writeRaw (proc: Process) (text: string) =
         proc.StandardInput.WriteLine(text)
         proc.StandardInput.Flush()
 
-    member _.StartFsi(args: string[]) =
-        logger.LogDebug("FSI-START: StartFsi called with {ArgsCount} args", args.Length)
+    let startProcess (args: string[]) =
         // args holds only the FSI arguments (no program name); pass each one through unchanged.
         let fsiArgs = Array.append [| "fsi" |] args
         let fsiCommand = String.Join(" ", fsiArgs)
@@ -153,7 +162,7 @@ type FsiService(logger: ILogger<FsiService>, sessionId: string, ?isStdio: bool) 
         psi.CreateNoWindow <- true
 
         let proc = Process.Start(psi)
-        fsiProcess <- Some proc
+        lock sync (fun () -> fsiProcess <- Some proc)
         logger.LogDebug("FSI-START: FSI process started with PID {ProcessId}", proc.Id)
 
         // Stream all fsi output
@@ -165,13 +174,13 @@ type FsiService(logger: ILogger<FsiService>, sessionId: string, ?isStdio: bool) 
                         let! line = proc.StandardOutput.ReadLineAsync() |> Async.AwaitTask
                         if isNull line then
                             reading <- false
-                        elif not (handleStdoutLine line) then
+                        elif isCurrent proc && not (handleStdoutLine line) then
                             if not isStdio then Console.WriteLine(line)  // Pipe FSI output to console (suppressed in stdio MCP mode to keep stdout clean for JSON-RPC)
                             createFsiEvent "output" "fsi" line |> addEvent //Fill event queue so MCP clients can follow along
                 with
                 | ex -> logger.LogError($"Output monitoring error: %s{ex.Message}")
             finally
-                failPendingOnExit ()
+                failPendingOnExit proc
         } |> Async.Start
 
         // Log FSI errors and show on console
@@ -183,7 +192,7 @@ type FsiService(logger: ILogger<FsiService>, sessionId: string, ?isStdio: bool) 
                         let! line = proc.StandardError.ReadLineAsync() |> Async.AwaitTask
                         if isNull line then
                             reading <- false
-                        elif not (handleStderrLine line) then
+                        elif isCurrent proc && not (handleStderrLine line) then
                             logger.LogDebug("FSI-STDERR: {Line}", line)
                             if not isStdio then
                                 Console.WriteLine $"ERROR: %s{line}"
@@ -196,13 +205,46 @@ type FsiService(logger: ILogger<FsiService>, sessionId: string, ?isStdio: bool) 
                 | ex ->
                     logger.LogError(ex, "FSI-ERROR: Error monitoring error")
             finally
-                failPendingOnExit ()
+                failPendingOnExit proc
         } |> Async.Start
 
         logger.LogInformation("🚀 FSI started with input/output interception!")
         logger.LogInformation($"⚙️  FSI command: dotnet {fsiCommand}")
 
         proc
+
+    /// Writes the sentinel after `submit` and waits until FSI echoes it on stdout and stderr.
+    /// The caller must hold runGate.
+    let runUnlocked (proc: Process) (timeout: TimeSpan) (submit: unit -> Result<string, string>) =
+        task {
+            let run = PendingRun($"{sentinelPrefix}{Guid.NewGuid():N}__")
+            lock sync (fun () -> pending <- Some run)
+            try
+                match submit () with
+                | Error msg -> return Error msg
+                | Ok _ ->
+                    writeRaw proc $"do printfn \"%%s\" \"{run.Token}\"; eprintfn \"%%s\" \"{run.Token}\";;"
+
+                    let! finished = Task.WhenAny(run.Completion.Task, Task.Delay(timeout))
+                    let outcome =
+                        if obj.ReferenceEquals(finished, run.Completion.Task) then run.Completion.Task.Result
+                        else TimedOut timeout
+
+                    return lock sync (fun () ->
+                        pending <- None
+                        Ok {
+                            Outcome = outcome
+                            Output = trimBlankEdges run.Output
+                            Errors = trimBlankEdges run.Errors
+                        })
+            finally
+                lock sync (fun () -> pending <- None)
+        }
+
+    member _.StartFsi(args: string[]) =
+        logger.LogDebug("FSI-START: StartFsi called with {ArgsCount} args", args.Length)
+        fsiArgs <- args
+        startProcess args
 
     member _.SendToFsi(code: string, source: FsiInputSource) =
         let sourceName = getSourceName source
@@ -234,33 +276,38 @@ type FsiService(logger: ILogger<FsiService>, sessionId: string, ?isStdio: bool) 
             try
                 match fsiProcess with
                 | Some proc when not proc.HasExited ->
-                    let run = PendingRun($"{sentinelPrefix}{Guid.NewGuid():N}__")
-                    lock sync (fun () -> pending <- Some run)
-
                     let submission =
                         if code.TrimEnd().EndsWith(";;") then code else code.TrimEnd() + "\n;;"
-
-                    match this.SendToFsi(submission, source) with
-                    | Error msg -> return Error msg
-                    | Ok _ ->
-                        writeRaw proc $"do printfn \"%%s\" \"{run.Token}\"; eprintfn \"%%s\" \"{run.Token}\";;"
-
-                        let! finished = Task.WhenAny(run.Completion.Task, Task.Delay(timeout))
-                        let outcome =
-                            if obj.ReferenceEquals(finished, run.Completion.Task) then run.Completion.Task.Result
-                            else TimedOut timeout
-
-                        return lock sync (fun () ->
-                            pending <- None
-                            Ok {
-                                Outcome = outcome
-                                Output = trimBlankEdges run.Output
-                                Errors = trimBlankEdges run.Errors
-                            })
+                    return! runUnlocked proc timeout (fun () -> this.SendToFsi(submission, source))
                 | _ ->
                     return Error "FSI not running"
             finally
-                lock sync (fun () -> pending <- None)
+                runGate.Release() |> ignore
+        }
+
+    /// Kills the FSI process and starts a new one with the same arguments, clearing all session state.
+    /// Waits for running API submissions first, then for the new FSI to accept input.
+    member _.RestartAsync(source: FsiInputSource, timeout: TimeSpan) : Task<Result<FsiRunResult, string>> =
+        task {
+            do! runGate.WaitAsync()
+            try
+                let sourceName = getSourceName source
+                logger.LogInformation("FSI-RESTART: Restart requested by {Source}", sourceName)
+                match fsiProcess with
+                | Some old when not old.HasExited ->
+                    old.Kill(entireProcessTree = true)
+                    old.WaitForExit(5000) |> ignore
+                | _ -> ()
+
+                lock sync (fun () -> swallowSentinelEcho <- false)
+                createFsiEvent "restart" sourceName "FSI session restarted" |> addEvent
+                if not isStdio then
+                    Console.WriteLine $"(%s{sourceName})> FSI session restarted"
+                    Console.Out.Flush()
+
+                let proc = startProcess fsiArgs
+                return! runUnlocked proc timeout (fun () -> Ok "ready")
+            finally
                 runGate.Release() |> ignore
         }
 

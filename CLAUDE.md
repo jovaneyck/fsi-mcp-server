@@ -54,6 +54,7 @@ dotnet fsi scratch.fsx
    - `SendFSharpCode`: Execute F# code in FSI session; waits for FSI to finish (sentinel marker on stdout/stderr) and returns its output and errors
    - `LoadFSharpScript`: Load an .fsx file via `#load`, so relative paths and `__SOURCE_DIRECTORY__` resolve against the script; returns output and errors
    - `GetRecentFsiEvents`: Access FSI event history. No streaming supported yet.
+   - `RestartFsi`: Kill the FSI process and start a fresh one with the same arguments
    - `GetFsiStatus`: Get session information
 
 3. **Program.fs**: ASP.NET Core host that serves MCP endpoints with HTTP transport on `http://0.0.0.0:5020`

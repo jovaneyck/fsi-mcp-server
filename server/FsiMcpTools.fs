@@ -49,6 +49,16 @@ type FsiTools(fsiService: FsiService.FsiService, logger: ILogger<FsiTools>) =
             | Error msg -> return $"Error: {msg}"
         }
     
+    [<McpServerTool(Name=McpToolNames.RestartFsi)>]
+    [<Description("Restart the FSI session: kills the FSI process and starts a fresh one with the same arguments, clearing all definitions, loaded scripts and package references. Use when old definitions shadow new ones or the session is in a bad state. Waits until the new session accepts input.")>]
+    member _.RestartFsi(agentName: string) : Task<string> =
+        task {
+            logger.LogDebug("MCP-TOOL: RestartFsi called by {AgentName}", agentName)
+            match! fsiService.RestartAsync(FsiService.FsiInputSource.Api agentName, runTimeout) with
+            | Ok result -> return "FSI session restarted. " + formatRun result
+            | Error msg -> return $"Error: {msg}"
+        }
+
     [<McpServerTool(Name=McpToolNames.GetRecentFsiEvents)>]
     [<Description("Get recent FSI events.")>]
     member _.GetRecentFsiEvents(count: int option) : string = 
@@ -77,6 +87,7 @@ type FsiTools(fsiService: FsiService.FsiService, logger: ILogger<FsiTools>) =
             "💡 Available Tools:"
             "- SendFSharpCode: Execute F# code (triggers real-time notifications)"
             "- LoadFSharpScript: Load .fsx files (triggers real-time notifications)"  
+            "- RestartFsi: Start a fresh FSI session"
             "- GetFsiStatus: Get session info and statistics"
             ""
             "🔄 Multi-source Support:"
